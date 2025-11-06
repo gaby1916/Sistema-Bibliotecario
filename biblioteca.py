@@ -1,48 +1,73 @@
 import sys
+from abc import ABC, abstractmethod
 from colorama import Fore, init
 
 init(autoreset=True)
 
+class ItemIndisponivelError(Exception):
+    pass
 
-class Livro:
-    def __init__(self, titulo: str, autor: str):
+class ItemNaoEmprestavelError(Exception):
+    pass
+
+class ItemBiblioteca(ABC):
+    def __init__(self, titulo: str, autor: str, disponivel: bool = True):
         self.titulo = titulo
         self.autor = autor
-        self._disponivel = True
+        self.disponivel = disponivel
+
+    @abstractmethod
+    def info(self) -> str:
+        pass
+
+class Emprestavel(ABC):
+    @abstractmethod
+    def emprestar(self) -> None:
+        pass
+
+    @abstractmethod
+    def devolver(self) -> None:
+        pass
+
+class Livro(ItemBiblioteca, Emprestavel):
+    def __init__(self, titulo: str, autor: str):
+        super().__init__(titulo, autor, disponivel=True)
 
     def emprestar(self):
-        if self._disponivel:
-            self._disponivel = False
-            return True
-        return False
+        if not self.disponivel:
+            raise ItemIndisponivelError(f"O item '{self.titulo}' não está disponível para empréstimo.")
+        self.disponivel = False
+        return True
 
     def devolver(self):
-        self._disponivel = True
+        self.disponivel = True
 
-    def disponivel(self):
-        return self._disponivel
-
+    def info(self) -> str:
+        status = "Disponível" if self.disponivel else "Emprestado"
+        return f"Livro: '{self.titulo}' de {self.autor} - Status: {status}"
 
 class LivroFisico(Livro):
     def __init__(self, titulo: str, autor: str, estante: str):
         super().__init__(titulo, autor)
-        self._estante = estante
+        self.estante = estante
 
     def info(self) -> str:
-        return f"Livro Físico: '{self.titulo}' de {self.autor} - Estante: {self._estante} - Status: {'Disponível' if self._disponivel else 'Emprestado'}"
+        status = "Disponível" if self.disponivel else "Emprestado"
+        return f"Livro Físico: '{self.titulo}' de {self.autor} - Estante: {self.estante} - Status: {status}"
 
-
-class LivroDigital(Livro):
+class LivroDigital(ItemBiblioteca):
     def __init__(self, titulo: str, autor: str, tamanho_mb: float):
-        super().__init__(titulo, autor)
-        self._tamanho_mb = tamanho_mb
+        super().__init__(titulo, autor, disponivel=True)
+        self.tamanho_mb = tamanho_mb
 
-    def emprestar(self) -> None:
-        pass
+    def emprestar(self):
+        raise ItemNaoEmprestavelError(f"'{self.titulo}' é um livro digital e não pode ser emprestado.")
+
+    def devolver(self):
+        raise ItemNaoEmprestavelError(f"'{self.titulo}' é um livro digital e não pode ser devolvido.")
 
     def info(self) -> str:
-        return f"Livro Digital: '{self.titulo}' de {self.autor} - Tamanho: {self._tamanho_mb}MB"
-
+        return f"Livro Digital: '{self.titulo}' de {self.autor} - Tamanho: {self.tamanho_mb}MB"
 
 class Usuario:
     def __init__(self, nome: str):
@@ -53,19 +78,19 @@ class Usuario:
     def pode_emprestar(self):
         return len(self._livros) < 3
 
-    def emprestar_livro(self, livro: Livro):
+    def emprestar_livro(self, livro: ItemBiblioteca):
         if not self.pode_emprestar():
             print(Fore.RED + f"{self.nome} já atingiu o limite de empréstimos de 3 livros.\n")
             return
-
-        if livro.emprestar():
+        try:
+            livro.emprestar()
             self._livros.append(livro)
             self.historico_emprestimos.append(livro)
             print(Fore.GREEN + f"{self.nome} emprestou o livro {livro.titulo} de ({livro.autor}).\n")
-        else:
-            print(Fore.RED + f"O livro {livro.titulo} de ({livro.autor}) não está disponível.\n")
+        except (ItemIndisponivelError, ItemNaoEmprestavelError) as e:
+            print(Fore.RED + f"{e}\n")
 
-    def devolver_livro(self, livro: Livro):
+    def devolver_livro(self, livro: ItemBiblioteca):
         if livro in self._livros:
             livro.devolver()
             self._livros.remove(livro)
@@ -89,13 +114,12 @@ class Usuario:
             for livro in self.historico_emprestimos:
                 print(Fore.GREEN + f"{livro.titulo} ({livro.autor})")
 
-
 class Biblioteca:
     def __init__(self):
         self._livros = []
         self._usuarios = []
 
-    def cadastrar_livro(self, livro: Livro):
+    def cadastrar_livro(self, livro: ItemBiblioteca):
         self._livros.append(livro)
         print(Fore.GREEN + f"Livro '{livro.titulo}' de ({livro.autor}) cadastrado com sucesso.\n")
 
@@ -104,16 +128,13 @@ class Biblioteca:
         print(Fore.GREEN + f"Usuário '{usuario.nome}' cadastrado com sucesso.\n")
 
     def listar_livros_disponiveis(self):
-        disponiveis = [livro for livro in self._livros if livro.disponivel()]
+        disponiveis = [livro for livro in self._livros if livro.disponivel]
         if not disponiveis:
             print(Fore.RED + "Nenhum livro disponível no momento.\n")
         else:
             print(Fore.GREEN + "Livros disponíveis:")
             for livro in disponiveis:
-                if hasattr(livro, "info"):
-                    print(Fore.GREEN + livro.info())
-                else:
-                    print(Fore.GREEN + f"{livro.titulo} ({livro.autor})")
+                print(Fore.GREEN + livro.info())
 
     def buscar_livro(self, titulo: str):
         for livro in self._livros:
@@ -124,7 +145,7 @@ class Biblioteca:
 
     def remover_livro(self, titulo: str):
         livro = self.buscar_livro(titulo)
-        if livro and livro.disponivel():
+        if livro and livro.disponivel:
             self._livros.remove(livro)
             print(Fore.GREEN + f"Livro '{livro.titulo}' removido do acervo.\n")
         elif livro:
@@ -162,7 +183,6 @@ class Biblioteca:
                 return usuario
         return None
 
-
 def menu():
     print(Fore.BLUE + "\n===== Bem-vindo ao sistema bibliotecário =====\n")
     print(Fore.BLUE + "1 - Listar livros disponíveis")
@@ -180,22 +200,18 @@ def menu():
     print(Fore.RED + "0 - Sair do sistema")
     print(Fore.BLUE + "=============================================\n")
 
-
 def main():
     biblioteca = Biblioteca()
-
     print(Fore.MAGENTA + "Cadastrando dados iniciais para que o sistema funcione\n")
     biblioteca.cadastrar_livro(LivroFisico("A arte da guerra", "Sun Tzu", "A3"))
     biblioteca.cadastrar_livro(LivroFisico("Seila", "Zezinho", "B1"))
     biblioteca.cadastrar_livro(LivroDigital("Pinóquio", "Gepeto", 2.5))
-
     usuario1 = Usuario("Alice")
     usuario2 = Usuario("Bob")
     usuario3 = Usuario("Gabriel")
     biblioteca.cadastrar_usuario(usuario1)
     biblioteca.cadastrar_usuario(usuario2)
     biblioteca.cadastrar_usuario(usuario3)
-
     while True:
         menu()
         try:
@@ -203,29 +219,24 @@ def main():
         except ValueError:
             print(Fore.RED + "Opção inválida, digite um número.\n")
             continue
-
         if opcao == 1:
             biblioteca.listar_livros_disponiveis()
-
         elif opcao == 2:
             titulo = input(Fore.BLUE + "Título: ").strip()
             autor = input(Fore.BLUE + "Autor: ").strip()
             estante = input(Fore.BLUE + "Estante: ").strip()
             biblioteca.cadastrar_livro(LivroFisico(titulo, autor, estante))
-
         elif opcao == 3:
             titulo = input(Fore.BLUE + "Título: ").strip()
             autor = input(Fore.BLUE + "Autor: ").strip()
             tamanho = float(input(Fore.BLUE + "Tamanho em MB: "))
             biblioteca.cadastrar_livro(LivroDigital(titulo, autor, tamanho))
-
         elif opcao == 4:
             nome = input(Fore.BLUE + "Nome do usuário: ").strip()
             if nome:
                 biblioteca.cadastrar_usuario(Usuario(nome))
             else:
                 print(Fore.RED + "Erro: nome do usuário não pode estar vazio.\n")
-
         elif opcao == 5:
             nome_usuario = input(Fore.BLUE + "Nome do usuário: ").strip()
             titulo_livro = input(Fore.BLUE + "Título do livro: ").strip()
@@ -235,7 +246,6 @@ def main():
                 usuario.emprestar_livro(livro)
             else:
                 print(Fore.RED + "Usuário ou livro não encontrado.\n")
-
         elif opcao == 6:
             nome_usuario = input(Fore.BLUE + "Nome do usuário: ").strip()
             titulo_livro = input(Fore.BLUE + "Título do livro: ").strip()
@@ -245,7 +255,6 @@ def main():
                 usuario.devolver_livro(livro)
             else:
                 print(Fore.RED + "Usuário ou livro não encontrado.\n")
-
         elif opcao == 7:
             nome_usuario = input(Fore.BLUE + "Nome do usuário: ").strip()
             usuario = biblioteca.buscar_usuario(nome_usuario)
@@ -253,20 +262,15 @@ def main():
                 usuario.listar_livros()
             else:
                 print(Fore.RED + "Usuário não encontrado.\n")
-
         elif opcao == 8:
             biblioteca.relatorio_emprestimos()
-
         elif opcao == 9:
             titulo_livro = input(Fore.BLUE + "Título do livro: ").strip()
             biblioteca.remover_livro(titulo_livro)
-
         elif opcao == 10:
             biblioteca.ranking_usuarios_ativos()
-
         elif opcao == 11:
             biblioteca.listar_usuarios()
-
         elif opcao == 12:
             nome_usuario = input(Fore.BLUE + "Nome do usuário: ").strip()
             usuario = biblioteca.buscar_usuario(nome_usuario)
@@ -276,14 +280,11 @@ def main():
                 usuario.listar_historico()
             else:
                 print(Fore.RED + f"Usuário '{nome_usuario}' não encontrado.\n")
-
         elif opcao == 0:
             print(Fore.RED + "Saindo do sistema...")
             sys.exit()
-
         else:
             print(Fore.RED + "Opção inválida.\n")
-
 
 if __name__ == "__main__":
     main()
